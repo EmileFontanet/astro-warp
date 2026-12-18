@@ -1,3 +1,9 @@
+import os
+from pathlib import Path
+
+# Directory containing optional local data files
+DATA_DIR = Path(os.environ.get("WARP_DATA_DIR", "~/.cache/warp")).expanduser()
+
 accepted_pipelines = {
     'CORALIE98': ['3.3'],
     'CORALIE07': ['3.4'],

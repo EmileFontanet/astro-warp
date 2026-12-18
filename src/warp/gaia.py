@@ -2,7 +2,6 @@
 import pandas as pd
 from astropy.coordinates import SkyCoord
 from astropy import units as u
-import logging
 
 
 def query_gaia(name, radius=2.0*u.arcsec, verbose=True):
@@ -11,10 +10,7 @@ def query_gaia(name, radius=2.0*u.arcsec, verbose=True):
     coord = SkyCoord(name) if isinstance(
         name, str) and ',' in name else SkyCoord.from_name(name)
     j = Gaia.cone_search(coord, radius=radius).get_results()
-    if verbose is False:
-        logging.getLogger('astroquery.utils.tap.core').setLevel(logging.ERROR)
-        logging.getLogger('astroquery.utils.tap').setLevel(logging.ERROR)
-        logging.getLogger('astroquery').setLevel(logging.ERROR)
+
     if len(j) > 0:
         # pick best (smallest angular separation / best RUWE)
         row = j[0]
@@ -29,18 +25,7 @@ def query_gaia(name, radius=2.0*u.arcsec, verbose=True):
     return None
 
 
-def query_gaia_photometry(gaia_id):
-    from astroquery.gaia import Gaia
-    job = Gaia.launch_job("""
-    SELECT source_id, ra, dec
-    FROM gaiadr3.gaia_source
-    WHERE source_id IN (...)
-    """)
-    sources = job.get_results()
-
-
 def get_gaia_dr3_radii(source_ids, chunk_size=5000):
-    from astroquery.gaia import Gaia
     """
     Query Gaia DR3 GSP-Phot radii for a list of Gaia DR3 source_ids.
 
@@ -58,6 +43,7 @@ def get_gaia_dr3_radii(source_ids, chunk_size=5000):
     pandas.DataFrame
         Original dataframe merged with Gaia DR3 radius and Teff columns.
     """
+    from astroquery.gaia import Gaia
 
     source_ids = (
         source_ids
@@ -100,7 +86,6 @@ def get_gaia_dr3_radii(source_ids, chunk_size=5000):
 
 
 def run_query(query):
-    from http.client import RemoteDisconnected
     from astroquery.gaia import Gaia
     from requests.exceptions import HTTPError
     try:
@@ -115,13 +100,10 @@ def run_query(query):
         if not (expired or queue_full):
             raise
 
-        print("Log in to the Gaia Archive to retry.")
-        try:
-            Gaia.login()
-        except RemoteDisconnected:
-            # TAP may already be logged in when DataLink disconnects.
-            pass
-        return Gaia.launch_job_async(query).get_results()
+        raise RuntimeError(
+            "Gaia login expired or anonymous queue full. "
+            "Log in explicitly or retry later."
+        ) from exc
 
 
 def query_gaia_nss(gaia_id, release=4):
@@ -236,6 +218,8 @@ def gaia_astrometry_binning(astrometry_table, rjd_offset=2_400_000.0):
                      np.arctan2(w @ np.sin(theta), w @ np.cos(theta)), pf))
 
     data = pd.DataFrame(rows, columns=columns)
+    if data.empty:
+        return data.rename(columns={"obs_time_ns": "rjd"})
     if len(data):
         elapsed_days = data.pop("obs_time_ns").to_numpy() / 86_400e9
         t = Time(2_455_197.5, elapsed_days, format="jd", scale="tcb").tdb
@@ -244,11 +228,13 @@ def gaia_astrometry_binning(astrometry_table, rjd_offset=2_400_000.0):
 
 
 def load_astrometry_offline(gaia_id, full_columns=False):
-    import os
+    """Read a local raw epoch cache keyed here by DR3 ID, or return None."""
     import pyarrow.parquet as pq
-    file_path = os.path.join(os.path.dirname(
-        __file__), "data", "cascades_epoch_astrometry.parquet")
-    if full_columns == False:
+    from .config import DATA_DIR
+    file_path = DATA_DIR / "cascades_epoch_astrometry.parquet"
+    if not file_path.is_file():
+        return None
+    if full_columns is False:
         astrometry = pq.read_table(
             file_path,
             filters=[("source_id", "=", gaia_id)],
@@ -273,7 +259,13 @@ def load_astrometry_offline(gaia_id, full_columns=False):
 def epoch_astrometry_binning_nss(raw):
     import pandas as pd
     from astropy.time import Time
-    from nsstoolsdr4 import create_binned_epoch_astrometry
+    try:
+        from nsstoolsdr4 import create_binned_epoch_astrometry
+    except ModuleNotFoundError as exc:
+        if exc.name != "nsstoolsdr4":
+            raise
+        raise ImportError(
+            "Install nsstoolsdr4 or use use_nss_tools=False") from exc
     if not isinstance(raw, pd.DataFrame):
         raw = raw.to_pandas().copy()
     b = create_binned_epoch_astrometry(raw)
