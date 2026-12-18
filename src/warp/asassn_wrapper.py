@@ -15,7 +15,8 @@ def download_asas_sn_at(ra_deg, dec_deg, client, radius_arcsec=5):
         stellar = matches.loc[in_stellar_main]
         if len(stellar) == 1:
             matches = stellar
-
+    if len(matches) != 1:
+        raise LookupError(f"Expected one ASAS-SN match, found {len(matches)}")
     source_id = int(matches["asas_sn_id"].iloc[0])
     return client.query_list(
         [source_id], catalog="master_list", id_col="asas_sn_id", download=True

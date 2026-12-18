@@ -1,5 +1,4 @@
 import numpy as np
-import pandas as pd
 
 
 def mad_clip_mask(values, groups=None, threshold=5, n_iter=3, verbose=False):
@@ -27,16 +26,19 @@ def mad_clip_mask(values, groups=None, threshold=5, n_iter=3, verbose=False):
         idx = np.where(groups == g)[0]
         submask = np.ones(len(idx), dtype=bool)
         subvals = values[idx]
+        submask = np.isfinite(subvals)
         if verbose:
             print(f"[INFO] MAD clipping for group: {g}")
         for _ in range(n_iter):
+            if not submask.any():
+                break
             median = np.median(subvals[submask])
             mad = np.median(np.abs(subvals[submask] - median))
             if mad == 0:
                 break
 
             modz = 0.6745 * (subvals - median) / mad
-            new_submask = np.abs(modz) < threshold
+            new_submask = np.isfinite(subvals) & (np.abs(modz) < threshold)
             rejected = np.sum(~new_submask & submask)
             if verbose:
                 print(f" Iter {_+1}: rejected {rejected} points.")
@@ -62,6 +64,12 @@ def weighted_mean(values, errors):
         mean (float): Weighted mean.
         mean_error (float): Uncertainty of the weighted mean.
     """
+    values = np.asarray(values, dtype=float)
+    errors = np.asarray(errors, dtype=float)
+    good = np.isfinite(values) & np.isfinite(errors) & (errors > 0)
+    if not good.any():
+        return np.nan, np.nan
+    values, errors = values[good], errors[good]
     weights = 1 / (errors ** 2)
     mean = np.sum(values * weights) / np.sum(weights)
     mean_error = np.sqrt(1 / np.sum(weights))

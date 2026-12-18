@@ -10,6 +10,9 @@ def gls_periodogram(t, y, yerr=None, min_freq=None, max_freq=None, fap_level=1e-
     if min_freq is None:
         min_freq = 1 / (max(t) - min(t))
     if max_freq is None:
+        epochs = np.unique(t)
+        if len(epochs) < 2:
+            raise ValueError("At least two distinct epochs are required")
         dt = np.median(np.diff(np.sort(t)))
         max_freq = 0.5 / dt
         max_freq = max(max_freq, 1.0)
@@ -23,9 +26,12 @@ def gls_periodogram(t, y, yerr=None, min_freq=None, max_freq=None, fap_level=1e-
     return freq, power, best_period, fap, power_threshold
 
 
-def bin_by_night(rv_data, group_cols=['date_night', 'ins_name', 'ins_drs_version'], exclude_cols=None, verbose=True):
+def bin_by_night(rv_data, group_cols=("date_night", "instrument_name", "drs_id", "rv_extraction_method"), exclude_cols=None, verbose=True):
     if isinstance(group_cols, str):
         group_cols = [group_cols]
+    group_cols = list(group_cols)
+    if rv_data[group_cols].isna().any().any():
+        raise ValueError("Missing nightly grouping values. Check group_cols.")
     kept_cols = [
         c for c in rv_data.columns if exclude_cols is None or not any(col in c for col in exclude_cols)]
     kept_cols = rv_data[kept_cols].select_dtypes(

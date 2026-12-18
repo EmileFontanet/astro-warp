@@ -1,5 +1,4 @@
 import matplotlib.pyplot as plt
-from matplotlib import pyplot as plt
 import numpy as np
 import pandas as pd
 ins_colors = {
@@ -70,11 +69,10 @@ def plot_rv_keplerian_fit(rv_data, rv_model, ax=None, fig=None, star_name=None,
             offset = 0.0
         if date_format == 'datetime':
             time_vals = pd.to_datetime(rv_data.loc[ins_mask, 'date_night'])
-            ax.set_xlabel('Time [d]')
+            ax.set_xlabel('Date')
         elif date_format == 'rjd':
             time_vals = rv_data.loc[ins_mask, 'rjd']
-            ax.set_xlabel('Date')
-        print(offset)
+            ax.set_xlabel('RJD [d]')
         ax.errorbar(time_vals,
                     rv_data.loc[ins_mask, 'rv'] - offset,
                     yerr=total_err[ins_mask],
@@ -103,7 +101,7 @@ def plot_rv_keplerian_fit(rv_data, rv_model, ax=None, fig=None, star_name=None,
     else:
         ax.axhline(0, color='gray', lw=1, ls='--')
     # Need to add drift as well if present
-    ax.set_ylabel('$\Delta$ RV [m/s]')
+    ax.set_ylabel(r'$\Delta$ RV [m/s]')
     if legend:
         ax.legend()
     ax.grid(alpha=0.3)

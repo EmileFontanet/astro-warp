@@ -149,7 +149,8 @@ def apply_secular_correction(star_name, jd, rv, jd_ref=None, verbose=True, astro
     pmra = results['pmra']
     pmdec = results['pmdec']
     parallax = results['parallax']
-
+    if not np.isfinite([pmra.value, pmdec.value, parallax.value]).all() or parallax.value <= 0:
+        raise ValueError(f"Invalid astrometry for {star_name}")
     dvdt = secular_acceleration(pmra, pmdec, parallax)  # m/s/yr
 
     years = (jd - jd_ref) * (u.day.to(u.yr))

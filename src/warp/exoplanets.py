@@ -57,8 +57,10 @@ def get_columns(table='ps'):
     Returns:
         list: List of column names.
     """
-    query = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync?query= select+table_name,column_name,description,datatype,column_index+from+TAP_SCHEMA.columns+%20where+table_name+like+ %27ps%27&format=json"
-    response = rq.get(query)
+    query = ("SELECT table_name,column_name,description,datatype,column_index "
+             "FROM TAP_SCHEMA.columns WHERE table_name = '" + table.replace("'", "''") + "'")
+    response = rq.get("https://exoplanetarchive.ipac.caltech.edu/TAP/sync",
+                      params={"query": query, "format": "json"}, timeout=30)
     response.raise_for_status()
     df = pd.DataFrame(response.json())
     return df

@@ -3,16 +3,12 @@ from scipy.signal import medfilt
 import numpy as np
 import lightkurve as lk
 from astropy.coordinates import SkyCoord
-import astropy.units as u
-import warnings
 from lightkurve.correctors import RegressionCorrector
 from lightkurve.correctors import DesignMatrix
 from multiprocessing import Process, Queue
 import tempfile
 import os
 import logging
-warnings.filterwarnings("ignore")
-logging.basicConfig(level=logging.INFO)
 
 
 def download_and_extract_lcs(star_name, sector=None, limit=35, cutout_size=(35, 35), timeout=45, verbose=True, download='individual'):
@@ -28,7 +24,7 @@ def download_and_extract_lcs(star_name, sector=None, limit=35, cutout_size=(35, 
         download (str, optional): Type of download to perform. Defaults to 'individual'. Options are 'individual' or 'bulk'.
 
     Returns:
-        _type_: _description_
+        List of (corrected, uncorrected) light curves, or None if no TPF was found.
     """
     tpfs = load_tpf_by_name(star_name, sector=sector, limit=limit,
                             cutout_size=cutout_size, timeout=timeout, verbose=verbose, download=download)
@@ -204,7 +200,7 @@ def detrend(time, flux, flux_err=None,
     -------
     time_clean, flux_flat[, trend]
     """
-    from scipy.interpolate import UnivariateSpline, interp1d
+    from scipy.interpolate import interp1d
     from scipy.signal import savgol_filter
     time = np.asarray(time)
     flux = np.asarray(flux)
@@ -381,11 +377,11 @@ def get_predicted_transits(rvmod, lightcurve):
     """Get the predicted transit times based on the RV fit
 
     Args:
-        rvmod (rv_model): The rv_model
+        rvmod (rv_model): The rv_model from kepmodel
         lightcurve (hdul): The hdul containing the lightcurve data
 
     Returns:
-        _type_: _description_
+        arrays: Predicted transit times and their uncertainties.
     """
     for i in range(rvmod.nkep):
         rvmod.set_keplerian_param(f'{i}', ['P', 'e', 'w', 'K', 'Tc'])
@@ -526,76 +522,3 @@ def get_numax_init(time, flux):
     nu_max = f_sub[np.argmax(p_sub)]
     print(nu_max)
     return nu_max, freq, power, smooth
-# def estimate_numax(freq_uHz, power,
-#                    fmin=40.0,
-#                    fmax=180.0,
-#                    smooth_uHz=4.0):
-#     """
-#     Estimate numax inside a restricted search window.
-#     """
-
-#     mask = (
-#         np.isfinite(freq_uHz)
-#         & np.isfinite(power)
-#         & (freq_uHz >= fmin)
-#         & (freq_uHz <= fmax)
-#     )
-
-#     f = freq_uHz[mask]
-#     p = power[mask]
-
-#     df = np.median(np.diff(f))
-
-#     sigma_pix = max(1, smooth_uHz / df)
-
-#     p_smooth = gaussian_filter1d(p, sigma_pix)
-
-#     numax = f[np.argmax(p_smooth)]
-
-#     return numax, f, p_smooth
-# def _download_one(row, cutout_size):
-#     return row.download(cutout_size=cutout_size)
-
-
-# def download_tpf_with_timeout(sector, timeout=60, cutout_size=(50, 50), verbose=True):
-#     from multiprocessing import Pool
-
-#     with Pool(1) as p:
-#         result = p.apply_async(_download_one, (sector, cutout_size))
-#         try:
-#             return result.get(timeout=timeout)
-#         except Exception as e:
-#             print(e)
-#             print(f'[WARN] TESS download timed out for {sector.mission[0]}.')
-#             p.terminate()
-#             return None
-
-
-# def load_tpf_by_name(star_name, sector=None, limit=None, verbose=True, timeout=60):
-#     if verbose:
-#         print(f"[INFO] Querying TESS for {star_name}...")
-#     search_result = lk.search_tesscut(
-#         star_name, sector=sector)
-#     if len(search_result) == 0:
-#         if verbose:
-#             print(f"[WARN] No TESS data found for {star_name}.")
-#         return None
-#     if limit is not None:
-#         search_result = search_result[:limit]
-#     tpfs = []
-#     for sector in search_result:
-#         try:
-#             if verbose:
-#                 print(
-#                     f"[INFO] Downloading {sector.mission[0]}...")
-#             tpf = download_tpf_with_timeout(
-#                 sector, timeout=timeout, cutout_size=(50, 50), verbose=verbose)
-#             print(tpf)
-#             if tpf is not None:
-#                 tpfs.append(tpf)
-#         except Exception as e:
-#             if verbose:
-#                 print(
-#                     f"[ERROR] Failed to download TESS data for {star_name}: {e}")
-
-#     return tpfs

@@ -53,9 +53,9 @@ def select_simbad_server(timeout=10):
 
 
 def query_simbad(name, verbose=True):
+    """Return coordinates and basic astrometric params from SIMBAD."""
     from astroquery.simbad import Simbad
 
-    """Return coordinates and basic astrometric params from SIMBAD."""
     if verbose is False:
         logging.getLogger('astroquery.utils.tap.core').setLevel(logging.ERROR)
         logging.getLogger('astroquery.utils.tap').setLevel(logging.ERROR)

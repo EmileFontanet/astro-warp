@@ -1,5 +1,5 @@
 from kepmodel import rv
-from spleaf import cov, term
+from spleaf import term
 import numpy as np
 from matplotlib import pyplot as plt
 import pandas as pd
@@ -112,7 +112,7 @@ def fit_keplerian(time, rv_data, rv_err, instruments, N_pla=3, n_lin=0, stellar_
         )
         rv_model.fit()
     Pmax = 1.5*(np.max(time) - np.min(time))
-    Pmin = 1.0
+    Pmin = min_period
     nu0 = 2 * np.pi / Pmax
     nfreq = 50000
     dnu = (2 * np.pi / Pmin - nu0) / (nfreq - 1)
@@ -122,7 +122,7 @@ def fit_keplerian(time, rv_data, rv_err, instruments, N_pla=3, n_lin=0, stellar_
         P = 2 * np.pi / nu
         # Compute FAP
 
-        kmax = np.argmax(power[P > 1.1])
+        kmax = np.argmax(power)
         faplvl = rv_model.fap(power[kmax], nu.max())
         if faplvl > fap_threshold:
             break
@@ -159,7 +159,7 @@ def compute_periodogram(rv_model):
     P = 2 * np.pi / nu
     # Compute FAP
 
-    kmax = np.argmax(power[P > 1.1])
+    kmax = np.argmax(power)
     faplvl = rv_model.fap(power[kmax], nu.max())
     return P, power, P[kmax], faplvl
 
@@ -252,8 +252,6 @@ def astrometric_model(astrometric_data, epoch_rjd=None, instrument='hip', hip_ji
             err=term.Error(astrometric_data.centroid_pos_error_al.values),
             ins_jit=term.Jitter(gaia_jitter),
         )
-        # if fit_ins_jitter:
-        #     astro_model.fit_param += ['cov.ins_jit.sig']
         delta_time_yr = (astrometric_data.rjd -
                          epoch_rjd) / 365.25
         astro_model.add_lin(astrometric_data.parallax_factor_al.values, 'plx')
@@ -307,6 +305,7 @@ def astrometric_model(astrometric_data, epoch_rjd=None, instrument='hip', hip_ji
             f"cov.{name}.sig"
             for name, noise in astro_model.cov.term.items()
             if isinstance(noise, (term.Jitter, term.InstrumentJitter))
+            and f"cov.{name}.sig" not in astro_model.fit_param
         ]
         astro_model.fit()
     return astro_model
@@ -435,7 +434,7 @@ def bic(model):
 def rv_astro_model(rv_data, astro_data, hip_jitter=0, astro_instrument='hip', epoch_rjd=None, N_pla=3, n_lin=0, stellar_jitter=0, fap_threshold=1e-3, periods_init=[],
                    fix_cor_offsets=False, verbose=True, fit_param=["P", "Marg0", "as", "e", "w", "i", "bigw"], fit_rv_ins_jitter=False,
                    ref_epoch=None, fit_stellar_jitter=False, max_period=None, min_period=1.1, fwhm=None, bis=None, gaia_jitter=0, fit_astro_ins_jitter=False):
-    """_summary_, 
+    """Fit a joint radial velocity and astrometric model. 
 
     Args:
         rv_data (pd.DataFrame): The dataframe containing RV data
@@ -446,7 +445,7 @@ def rv_astro_model(rv_data, astro_data, hip_jitter=0, astro_instrument='hip', ep
     """
     from kepmodel import astrorv
     if epoch_rjd is None:
-        epoch_rjd = epoch_rjd = 57936.875
+        epoch_rjd = 57936.875
     rv_model = fit_keplerian(rv_data.rjd.values,
                              rv_data.rv.values,
                              rv_data.rv_err.values,
@@ -501,7 +500,7 @@ def rv_astro_model(rv_data, astro_data, hip_jitter=0, astro_instrument='hip', ep
             full_model.set_keplerian_param(
                 str(full_model.nkep - 1), param=fit_param
             )
-        full_model.fit()
+            full_model.fit()
 
     # Add jitter parameters
     if fit_astro_ins_jitter:

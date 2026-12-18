@@ -1,6 +1,6 @@
 def filter_period(result_df, period, period_prefix='P', Np=4, cond='smaller', replace=False):
     """
-    Filter the result DataFrame to include only rows where the period is within 10% of the specified period.
+        Mask companions below or above the specified period and decrement Np.
 
     Args:
         result_df (pd.DataFrame): The DataFrame containing the results.
