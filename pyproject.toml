@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "astro-warp"
+version = "0.1.0"
+description = "Workflow for Astrometry, Radial velocities and Photometry"
+authors = [{name = "Emile Fontanet"}]
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+packages = ["warp"]
+include-package-data = false
