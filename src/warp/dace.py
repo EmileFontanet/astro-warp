@@ -2,14 +2,11 @@ from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import logging
 import os
 import numpy as np
-from dace_query.spectroscopy import Spectroscopy
 from .utils import apply_secular_correction
-
-import os
 
 
 def download_files(file_list, file_type='all', save_dir='', extract=True, verbose=True):
-    """_summary_
+    """Download data from DACE and optionally extract the archive
 
     Args:
         file_list (list): The list of files to download.
@@ -19,8 +16,9 @@ def download_files(file_list, file_type='all', save_dir='', extract=True, verbos
         extract (bool, optional): Whether to extract the downloaded files or not. Defaults to True.
         verbose (bool, optional): Defaults to True.
     """
-    if not os.path.exists(save_dir and save_dir != ''):
-        os.makedirs(save_dir)
+    from dace_query.spectroscopy import Spectroscopy
+    save_dir = save_dir or "."
+    os.makedirs(save_dir, exist_ok=True)
     import tarfile
     if isinstance(file_type, str):
         file_type = file_type.lower()
@@ -37,22 +35,22 @@ def download_files(file_list, file_type='all', save_dir='', extract=True, verbos
     if verbose:
         print(f"[INFO] Downloaded {len(file_list)} files to {save_dir}.")
     if extract:
-        if os.path.exists(os.path.join(save_dir, 'spectroscopy_download.tar')) is False:
+        if not os.path.exists(os.path.join(save_dir, 'spectroscopy_download.tar')):
             raise FileNotFoundError(
                 f"Downloaded tar.gz file not found in {save_dir}.")
         with tarfile.open(os.path.join(save_dir, 'spectroscopy_download.tar')) as tar:
-            tar.extractall(save_dir)
-            tar.close()
+            tar.extractall(save_dir, filter="data")
+
         if verbose:
             print(f"[INFO] Extracted files in {save_dir}.")
-    os.remove(os.path.join(save_dir, 'spectroscopy_download.tar'))
+        os.remove(os.path.join(save_dir, 'spectroscopy_download.tar'))
 
 
 def download_points(star, instrument=None, do_secular_corr=True,
                     skip_ndrs=True, latest_pipeline=True, verbose=True):
-    from .simbad import query_simbad_oid
+    from dace_query.spectroscopy import Spectroscopy
     """
-    Download old and new DRS data for the specified star.
+    Download DACE RV data for the specified star, applying secular acceleration to rv in m/s if requested..
     Args:
         star_name (str): Name of the star to download data for.
     Returns:
@@ -61,7 +59,7 @@ def download_points(star, instrument=None, do_secular_corr=True,
     if isinstance(instrument, str):
         instrument = [instrument]
     excluded_nights = ['2023-12-06',
-                       '2023-12-02']  # List of nights to exclude, if any
+                       '2023-12-02']  # List of nights to exclude, if any. Not used for the moment
     if verbose:
         print(f"[INFO] Downloading data for star: {star.name}")
     filters = {}
@@ -110,7 +108,6 @@ def download_points(star, instrument=None, do_secular_corr=True,
             verbose=verbose,
             astrometric_table=getattr(star, 'simbad_table', None)
         )
-    # results = results[~results.date_night.isin(excluded_nights)].copy()
     for ins in results.instrument_name.unique():
         n_points = len(results[results.instrument_name == ins])
         bad_qc_points = len(
@@ -123,8 +120,12 @@ def download_points(star, instrument=None, do_secular_corr=True,
 
 
 def get_dace_id(star, verbose=True, skip_ndrs=True, instrument=None):
+    """Old function used to obtain the dace id of a target. Since the
+    release of the new dace API, dace ids are not used anymore, so this function
+    is deprecated.
+    """
     from astroquery.simbad import Simbad
-
+    from dace_query.spectroscopy import Spectroscopy
     result_table = Simbad.query_objectids(star.name)
     names = [star.name]
     try:

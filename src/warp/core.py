@@ -1,4 +1,3 @@
-from . import cascades
 from . import dace
 from .stats import mad_clip_mask, weighted_mean
 import pandas as pd
@@ -18,11 +17,12 @@ class Star:
             name (str, optional): The name of the target. Defaults to None.
             instrument (str or list, optional): The instruments for which the RV data should be downloaded. Defaults to None.
             load_rv (bool, optional): Whether to download the RV data from DACE or not. Defaults to True.
-            load_tess (bool, optional): Wheter to download data from TESS. Defaults to False.
+            load_tess (bool, optional): Wheter to download data from TESS. Defaults to False. Not implemented for the moment.
             max_erv (float, optional): The maximum RV uncertainty accepted. Points with a larger error will be discarded. Defaults to 30.
             do_adjust_means (bool, optional): If true, the weighted average per instrument will be subtracted from the data. Defaults to False.
             do_secular_corr (bool, optional): If true, the data will be corrected for secular acceleration using Gaia or Simbad. Defaults to True.
-            skip_ndrs (bool, optional): If true, points obtained with the new CORALIE drs will be discarded. Defaults to True.
+            skip_ndrs (bool): Legacy flag. No additional NDRS filter is applied.
+            set_ndrs_as_ins (bool): Legacy flag. Instruments are not relabelled here.
             keep_bad_qc (bool, optional): If true, points which fail the drs QC are kept. Defaults to False.
             verbose (bool, optional): If False, all the printing/loggingis suppressed. Defaults to True.
             latest_pipeline (bool, optional): If true, only the latest known pipeline is kept for each instrument. Defaults to True.
@@ -31,6 +31,8 @@ class Star:
             simbad_table (pd.DataFrame, optional): A DataFrame containing Simbad data for the star. Defaults to None.
         """
         self.name = name
+        self.rv_data = None
+        self.raw_gaia_astrometry = None
         self.instrument = instrument
         self.max_erv = max_erv
         self.do_adjust_means = do_adjust_means
@@ -65,10 +67,13 @@ class Star:
                                   latest_pipeline=latest_pipeline,
                                   remove_negative_erv=remove_negative_erv, verbose=verbose,
                                   skip_ndrs=skip_ndrs, set_ndrs_as_ins=set_ndrs_as_ins)
-            if self.do_adjust_means:
-                [s.adjust_means(verbose=verbose) for s in self.stars]
-        if isinstance(name, str) and load_gaia_astrometry:
-            self.load_gaia_astrometry()
+        if isinstance(name, str):
+            if load_gaia_astrometry:
+                self.load_gaia_astrometry()
+            if load_gaia_rv:
+                self.load_gaia_rv()
+            if load_gaia_photometry:
+                self.load_gaia_photometry()
         return
 
     def load_ids(self):
@@ -88,12 +93,16 @@ class Star:
         self._ids = get_ids(self.name)
 
     def load_from_table(self, rv_data, filter_columns=True,
-                        filter_pipeline=True,
                         remove_negative_erv=True, verbose=True,
                         skip_ndrs=True, set_ndrs_as_ins=True):
         from .utils import apply_secular_correction
 
-        self.rv_data = rv_data
+        required = {"rjd", "rv", "rv_err", "instrument_name"}
+        missing = required.difference(rv_data.columns)
+        if missing:
+            raise ValueError(f"Missing RV columns: {sorted(missing)}")
+        self.rv_data = rv_data.copy().reset_index(drop=True)
+        self.did_adjust_means = False
         if (self.do_secular_corr):
             if verbose:
                 print("[INFO] Applying secular acceleration correction...")
@@ -105,7 +114,6 @@ class Star:
                 astrometric_table=self.simbad_table
             )
         self.do_filtering(filter_columns=filter_columns,
-                          filter_pipeline=filter_pipeline,
                           remove_negative_erv=remove_negative_erv, verbose=verbose,
                           skip_ndrs=skip_ndrs, set_ndrs_as_ins=set_ndrs_as_ins)
         return
@@ -149,10 +157,10 @@ class Star:
         from .asassn_wrapper import asas_sn_periodogram
         if self.asas_sn_data is None:
             self.load_asas_sn()
-        asas_sn_periodogram(self.asas_sn_data, self.name, band="g", camera=None, rv_periods=(),
-                            pmin=2, pmax=None)
-
-        return
+        return asas_sn_periodogram(
+            self.asas_sn_data, self.name, band=band, camera=camera,
+            rv_periods=rv_periods, pmin=pmin, pmax=pmax
+        )
 
     def plot_hip_periodogram(self, ax=None, fig=None):
         from .hipparcos import hipparcos_gls
@@ -182,7 +190,7 @@ class Star:
             try:
                 return Star(name=star_name, instrument=self.instrument, load_rv=True, load_tess=self.load_tess, max_erv=self.max_erv,
                             do_adjust_means=self.do_adjust_means, do_secular_corr=self.do_secular_corr, skip_ndrs=self.skip_ndrs,
-                            keep_bad_qc=self.keep_bad_qc, verbose=self.verbose, latest_pipeline=self.latest_pipeline, filter_columns=self.filter_columns,
+                            keep_bad_qc=self.keep_bad_qc, verbose=self.verbose, latest_pipeline=self.latest_pipeline, filter_columns=filter_columns,
                             remove_negative_erv=self.remove_negative_erv, set_ndrs_as_ins=self.set_ndrs_as_ins, simbad_table=self.simbad_table)
             except Exception as e:
                 if verbose:
@@ -198,10 +206,10 @@ class Star:
     def do_filtering(self, filter_columns=True, latest_pipeline=True, remove_negative_erv=True, verbose=True, skip_ndrs=True, set_ndrs_as_ins=True):
         if filter_columns:
             self.filter_columns()
-        # if filter_pipeline:
-        #     self.filter_pipeline(
-        #         verbose=verbose, skip_ndrs=skip_ndrs, set_ndrs_as_ins=self.set_ndrs_as_ins)
-        if not self.keep_bad_qc:
+
+        finite = np.isfinite(self.rv_data[["rjd", "rv", "rv_err"]]).all(axis=1)
+        self.remove_condition(~finite, origin="nonfinite", verbose=verbose)
+        if not self.keep_bad_qc and "drs_qc" in self.rv_data:
             self.remove_condition(self.rv_data.drs_qc == False,
                                   origin='drs_qc', verbose=verbose, adjust_means=False)
         self.remove_condition(self.rv_data.rv_err > self.max_erv,
@@ -223,7 +231,8 @@ class Star:
         if instrument in ['gaia', 'both'] and not self.did_gaia_astrometry_binning:
             self.bin_gaia_astrometry()
         if instrument == 'hip':
-            pass
+            raise NotImplementedError(
+                "Hipparcos-only astrometry is not yet supported")
         elif instrument == 'gaia':
             self.astro_model = astrometric_model(
                 self.gaia_astrometry, instrument='gaia', N_pla=N_pla, min_period=min_period, fit_ins_jitter=fit_ins_jitter, gaia_jitter=gaia_jitter, fap_threshold=fap_threshold)
@@ -233,9 +242,11 @@ class Star:
             #                   gaia=self.gaia_astrometry)
             self.astro_model = astrometric_model(
                 astro_data, instrument='both', N_pla=N_pla, min_period=min_period, fit_ins_jitter=fit_ins_jitter, gaia_jitter=gaia_jitter, fap_threshold=fap_threshold)
+        else:
+            raise ValueError('Choose hip, gaia or both')
         return self.astro_model
 
-    def fit_astro_rv_model(self, hip_jitter=0, gaia_jitter=0, astro_instrument='hip', epoch_rjd=None, N_pla=3, n_lin=0, stellar_jitter=0, fap_threshold=1e-3, periods_init=[],
+    def fit_astro_rv_model(self, hip_jitter=0, gaia_jitter=0, astro_instrument='both', epoch_rjd=None, N_pla=3, n_lin=0, stellar_jitter=0, fap_threshold=1e-3, periods_init=[],
                            fix_cor_offsets=False, verbose=True, fit_param=["P", "Marg0", "as", "e", "w", "i", "bigw"], fit_ins_jitter=False,
                            ref_epoch=None, fit_stellar_jitter=False, min_period=1.1, fwhm=None, bis=None, fit_astro_ins_jitter=False):
         from .kepmodel_wrapper import rv_astro_model
@@ -252,12 +263,13 @@ class Star:
                 periods_init=periods_init,
                 fix_cor_offsets=fix_cor_offsets,
                 fit_param=fit_param,
-                fit_ins_jitter=fit_ins_jitter,
+                fit_rv_ins_jitter=fit_ins_jitter,
                 ref_epoch=ref_epoch,
                 fit_stellar_jitter=fit_stellar_jitter,
                 verbose=verbose,
                 fwhm=fwhm,
                 bis=bis,
+                min_period=min_period,
                 fit_astro_ins_jitter=fit_astro_ins_jitter)
         elif astro_instrument == 'gaia':
             full_model, rv_model, astro_model = rv_astro_model(
@@ -270,6 +282,7 @@ class Star:
                 fix_cor_offsets=fix_cor_offsets,
                 fit_param=fit_param,
                 fit_rv_ins_jitter=fit_ins_jitter,
+                min_period=min_period,
                 ref_epoch=ref_epoch,
                 fit_stellar_jitter=fit_stellar_jitter,
                 verbose=verbose,
@@ -303,8 +316,6 @@ class Star:
         return full_model  # , rv_model, astro_model
 
     def compute_periodogram(self, min_period=None, max_period=None):
-        from .tseries import gls_periodogram
-
         """Computes the periodogram of the RV time series
 
         Args:
@@ -312,9 +323,9 @@ class Star:
             max_period (float, optional): The maximum period in days. Defaults to None.
 
         Returns:
-            Tuple: Returns a tuple (freq, power, best_period, fap) containing the frequency array,
-                   power spectrum, best period, and false alarm probability of the highest peak.
+            Tuple: frequency (1/day), power, peak period (days), FAP and power threshold.
         """
+        from .tseries import gls_periodogram
         if self.did_adjust_means is False:
             print(
                 "[WARN] Means have not been adjusted yet. Consider adjusting means before computing periodogram.")
@@ -384,20 +395,27 @@ class Star:
         df = self.rv_data if ins_list is None else \
             self.rv_data[self.rv_data.instrument_name.isin(ins_list)]
 
-        groups = list(df.groupby(
-            ['instrument_name', 'drs_id', 'rv_extraction_method']
-        ))
+        group_cols = ['instrument_name', 'drs_id', 'rv_extraction_method']
+        group_cols = [c for c in group_cols if c in df.columns]
+        groups = list(df.groupby(group_cols, dropna=False))
 
         for s in series:
-            for (ins, drs, ext), g in groups:
+            if s not in df.columns or f'{s}_err' not in df.columns:
+                continue
+
+            for key, g in groups:
+                if g[s].isna().all():
+                    continue
+
                 mean, _ = weighted_mean(g[s], g[f'{s}_err'])
+
+                if not np.isfinite(mean):
+                    continue
+
                 self.rv_data.loc[g.index, s] -= mean
 
                 if verbose:
-                    print(
-                        f"[INFO] Adjusted mean {s} for {ins} "
-                        f"(DRS {drs}, extraction {ext}) by {mean:.3f}"
-                    )
+                    print(f"[INFO] Adjusted mean {s} for {key} by {mean:.3f}")
 
         self.did_adjust_means = True
 
