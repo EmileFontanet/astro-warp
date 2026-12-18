@@ -506,17 +506,26 @@ class Star:
     def bin_by_night(self, group_cols=['date_night', 'instrument_name', 'drs_id', 'rv_extraction_method'], exclude_cols=None, verbose=True):
         from .tseries import bin_by_night
         from .config import exclude_cols_bin_by_night
+
         if exclude_cols is None:
             exclude_cols = exclude_cols_bin_by_night
-        self.rv_data = bin_by_night(
-            self.rv_data,
-            group_cols=group_cols,
-            exclude_cols=exclude_cols,
-            verbose=verbose
-        )
-        self.rv_data = self.rv_data.sort_values(by='rjd')
 
-        return
+        # We need to treat the special case where we have Gaia RVs
+        # which do not have a date_night
+        gaia_mask = self.rv_data.instrument_name == 'gaia'
+        gaia = self.rv_data[gaia_mask]
+        ground = self.rv_data[~gaia_mask]
+
+        if not ground.empty:
+            ground = bin_by_night(
+                ground,
+                group_cols=group_cols,
+                exclude_cols=exclude_cols,
+                verbose=verbose
+            )
+
+        self.rv_data = pd.concat([ground, gaia], ignore_index=True)
+        self.rv_data = self.rv_data.sort_values(by='rjd', ignore_index=True)
 
     def remove_single_observations(self, verbose=True):
         for ins in self.ins.unique():
@@ -528,7 +537,26 @@ class Star:
                     self.rv_data.instrument_name == ins, origin='single_observation', verbose=verbose, adjust_means=False)
 
     def fit_keplerian(self, N_pla=3, n_lin=0, stellar_jitter=0, fap_threshold=1e-3, periods_init=[], fix_cor_offsets=False, fit_param=["P", "la0", "K", "sqrtesinw", "sqrtecosw"], fit_ins_jitter=False, ref_epoch=None,
-                      fit_stellar_jitter=False, verbose=True, detrend_with=[], include_gaia_rv=False):
+                      fit_stellar_jitter=False, verbose=True, detrend_with=[]):
+        """Fit the RV data available using Kepmodel
+
+        Args:
+            N_pla (int, optional): The maximum number of Keplerian to fit. Defaults to 3.
+            n_lin (int, optional): The degree of linear trend to add in the model. Defaults to 0.
+            stellar_jitter (int, optional): Starting value for the stellar jitter. Defaults to 0.
+            fap_threshold (_type_, optional): False-alarm probability threshold that a periodic signal needs to be added to the model. Defaults to 1e-3.
+            periods_init (list, optional): A list of initial periods to add directly in the model. Defaults to [].
+            fix_cor_offsets (bool, optional): Whether to fix the relative offsets between different versions of CORALIE. Defaults to False.
+            fit_param (list, optional): The list of Keplerian parameters to fit . Defaults to ["P", "la0", "K", "sqrtesinw", "sqrtecosw"].
+            fit_ins_jitter (bool, optional): Whether instrument jitter should be fitted by the model or not. Defaults to False.
+            ref_epoch (_type_, optional): Reference epoch to use in the model (in rjd). Defaults to None.
+            fit_stellar_jitter (bool, optional): Whether stellar jitter should be fitted by the model. Defaults to False.
+            verbose (bool, optional): If false, printing is supressed. Defaults to True.
+            detrend_with (list, optional): The list of line-profile indicators to use for detrending. Defaults to [].
+
+        Returns:
+            _type_: _description_
+        """
         from .kepmodel_wrapper import fit_keplerian
         fwhm = self.rv_data.ccf_fwhm if 'fwhm' in detrend_with else None
         bis = self.rv_data.ccf_bispan if 'bis' in detrend_with else None
@@ -621,12 +649,10 @@ class Star:
     def run_nusyd(self, lc_file, guess_nu=None, plot=False):
         raise NotImplementedError("nuSYD is not bundled in this release")
 
-
-
     def set_lc_dir(self, lc_dir):
         self.lc_dir = lc_dir
 
-    def save_rdb(self, output_dir='', columns=("rjd", "rv", "rv_err")):
+    def save_rdb(self, output_dir='.', columns=("rjd", "rv", "rv_err")):
         import os
         for instrument, data in self.rv_data.groupby("instrument_name"):
             out_f = os.path.join(output_dir, f'{self.name}_{instrument}.rdb')
@@ -639,24 +665,15 @@ class Star:
         return
 
     def bin_gaia_astrometry(self, force=False):
-        from .gaia import gaia_astrometry_binning, epoch_astrometry_binning_nss
-        if self.gaia_astrometry is None:
-            self.load_gaia_astrometry()
+        from .gaia import epoch_astrometry_binning_nss
         if self.did_gaia_astrometry_binning and not force:
-            print('Binning already done')
-            return
-        elif self.did_gaia_astrometry_binning and force:
-            self.gaia_astrometry = epoch_astrometry_binning_nss(
-                self.raw_gaia_astrometry)
-            # self.gaia_astrometry = gaia_astrometry_binning(
-            #     self.raw_gaia_astrometry)
-            return
-        self.raw_gaia_astrometry = self.gaia_astrometry.copy()
+            return self.gaia_astrometry
+        if self.raw_gaia_astrometry is None:
+            return self.load_gaia_astrometry()
         self.gaia_astrometry = epoch_astrometry_binning_nss(
-            self.gaia_astrometry)
-        # self.gaia_astrometry = gaia_astrometry_binning(self.gaia_astrometry)
+            self.raw_gaia_astrometry)
         self.did_gaia_astrometry_binning = True
-        return
+        return self.gaia_astrometry
 
     def get_hip_gaia_data(self):
         from astroquery.vizier import Vizier
@@ -788,10 +805,9 @@ class Star:
     def gaia_id(self):
         if self._ids is None:
             self.load_ids()
-        id = [c.replace('Gaia DR3 ', "")
-              for c in self._ids if c.startswith('Gaia DR3')][0]
 
-        return int(id) if len(id) > 0 else None
+        return next((int(x.split()[-1]) for x in self.ids
+                     if x.startswith("Gaia DR3 ")), None)
 
     @property
     def hip_id(self):
@@ -805,10 +821,9 @@ class Star:
     def tic_id(self):
         if self._ids is None:
             self.load_ids()
-        id = [c.replace('TIC ', "")
-              for c in self._ids if c.startswith('TIC')][0]
 
-        return int(id) if len(id) > 0 else None
+        return next((int(x.split()[-1]) for x in self.ids
+                     if x.startswith("TIC ")), None)
 
     @property
     def avlb_lightcurves(self):
@@ -823,6 +838,9 @@ class Star:
     @cached_property
     def gaia_dr4_id(self):
         from .gaia import query_gaia_dr4_id
+        if self.gaia_id is None:
+            raise LookupError(f"No Gaia DR3 identifier for {self.name}")
+
         return query_gaia_dr4_id(self.gaia_id)
 
     def _load_gaia_epoch(self, attr, product, force=False, max_retries=10):
@@ -836,43 +854,44 @@ class Star:
                     break
                 except Exception as e:
                     try_no += 1
+                    if try_no == max_retries:
+                        raise
                     print(e)
                     print(f"Attempt {try_no} failed, retrying..")
         return getattr(self, attr)
 
-    def load_gaia_astrometry(self, force=False, max_retries=10, from_offline=True, full_columns=False, use_nss_tools=True):
-        if use_nss_tools:
-            from .gaia import epoch_astrometry_binning_nss
-            if from_offline:
-                from .gaia import load_astrometry_offline
-                self.gaia_astrometry = load_astrometry_offline(
-                    self.gaia_id, full_columns=True
-                )
-                self.did_gaia_astrometry_binning = False
-                if len(self.gaia_astrometry) == 0:
-                    print('Offline data was empty')
-                    self._load_gaia_epoch(
-                        "gaia_astrometry", "EPOCH_ASTROMETRY", force=True)
-            else:
-                self.gaia_astrometry = self._load_gaia_epoch(
-                    "gaia_astrometry", "EPOCH_ASTROMETRY", force=force)
-            self.raw_gaia_astrometry = self.gaia_astrometry.copy()
-            self.gaia_astrometry = epoch_astrometry_binning_nss(
-                self.gaia_astrometry)
-            self.did_gaia_astrometry_binning = True
-            return self.gaia_astrometry
+    def load_gaia_astrometry(self, force=False, max_retries=10, from_offline=True,
+                             full_columns=False, use_nss_tools=True):
+        """Load Gaia DR4 epoch astrometry.
 
+        If available, load the observations from the local parquet file.
+        Otherwise, download them from the Gaia Archive.
+
+        By default, observations are binned per transit using nsstoolsdr4.
+        The original observations are stored in self.raw_gaia_astrometry.
+        """
+        from .gaia import load_astrometry_offline, epoch_astrometry_binning_nss
+
+        raw = None
         if from_offline:
-            from .gaia import load_astrometry_offline
-            self.gaia_astrometry = load_astrometry_offline(
-                self.gaia_id, full_columns=True
+            raw = load_astrometry_offline(self.gaia_id, full_columns=True)
+
+        if raw is None or len(raw) == 0:
+            raw = self._load_gaia_epoch(
+                "_online_gaia_raw", "EPOCH_ASTROMETRY",
+                force=force, max_retries=max_retries
             )
-            self.did_gaia_astrometry_binning = False
-            if len(self.gaia_astrometry) == 0:
-                print('Offline data was empty')
-                return self._load_gaia_epoch("gaia_astrometry", "EPOCH_ASTROMETRY", force=True)
-            return self.gaia_astrometry
-        return self._load_gaia_epoch("gaia_astrometry", "EPOCH_ASTROMETRY", force=force)
+
+        self.raw_gaia_astrometry = raw.copy()
+
+        if use_nss_tools:
+            self.gaia_astrometry = epoch_astrometry_binning_nss(raw)
+        else:
+            self.gaia_astrometry = raw.copy()
+
+        self.did_gaia_astrometry_binning = use_nss_tools
+
+        return self.gaia_astrometry
 
     def load_gaia_rv(self, double_lined=False, include_in_rvs=True, force=False, max_retries=10):
         if double_lined:
@@ -887,11 +906,10 @@ class Star:
             & (rvs["radial_velocity_error"] > 0),
             False,
         )
-        print(f"Removing {keep}")
         rv_clean = rvs[keep]
         if include_in_rvs:
             from astropy.time import Time
-            df = rvs.to_pandas().copy()
+            df = rv_clean.to_pandas().copy()
             t = Time(2_455_197.5 +
                      df["obs_time_rv"], format="jd", scale="tcb")
             gaia_rjd = t.tdb.jd - 2_400_000.0
@@ -903,8 +921,13 @@ class Star:
             df['drs_id'] = 'gaia'
             df = df[['rjd', 'instrument_name', 'rv', 'rv_err', 'drs_id']]
 
-            self.rv_data = pd.concat([self.rv_data, df])
-            self.rv_data = self.rv_data.sort_values(by='rjd')
+            # Remove previously loaded Gaia RVs to avoid duplicates
+            if self.rv_data is not None:
+                self.rv_data = self.rv_data[self.rv_data.instrument_name != 'gaia']
+
+            self.rv_data = pd.concat([self.rv_data, df], ignore_index=True)
+            self.rv_data = self.rv_data.sort_values(
+                by='rjd', ignore_index=True)
         return rvs
 
     def load_gaia_photometry(self, force=False, max_retries=10):
