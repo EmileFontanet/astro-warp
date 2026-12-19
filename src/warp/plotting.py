@@ -23,6 +23,8 @@ ins_colors = {
 def plot_rv(rv_data, ax=None, fig=None, star_name=None, save_fig=False, show_plot=False, **kwargs):
     if ax is None:
         fig, ax = plt.subplots(figsize=kwargs.get('figsize', (10, 6)))
+    if 'drs_id' not in rv_data:
+        rv_data = rv_data.assign(drs_id='local')
     for ins in rv_data['instrument_name'].unique():
         for drs in rv_data[rv_data.instrument_name == ins]['drs_id'].unique():
             ins_mask = (rv_data['instrument_name'] == ins) & (
@@ -81,18 +83,22 @@ def plot_rv_keplerian_fit(rv_data, rv_model, ax=None, fig=None, star_name=None,
     # Plot model
     time_grid = np.linspace(np.min(rv_data['rjd']),
                             np.max(rv_data['rjd']), 5000)
-    model_rv = rv_model.keplerian_model(
-        time_grid-np.median(rv_data['rjd']))
-    if date_format == 'datetime':
-        time_grid = pd.date_range(start=pd.to_datetime(rv_data['date_night']).min(),
-                                  end=pd.to_datetime(
-                                      rv_data['date_night']).max(),
-                                  periods=5000)
+
+    dt_model = time_grid - rv_model.t0
+    model_rv = rv_model.keplerian_model(dt_model)
+
     drift_pow = len([c for c in rv_model.fit_param if 'drift_pow' in c])
-    drift = np.zeros_like(time_grid)
+    drift = np.zeros_like(dt_model)
+
     for k in range(drift_pow):
         drift += rv_model.get_param(
-            f"lin.drift_pow{k+1}") * (time_grid - np.median(rv_data['rjd']))**(k+1)
+            f"lin.drift_pow{k+1}") * dt_model**(k+1)
+
+    if date_format == 'datetime':
+        time_grid = pd.date_range(
+            start=pd.to_datetime(rv_data['date_night']).min(),
+            end=pd.to_datetime(rv_data['date_night']).max(),
+            periods=5000)
     ax.plot(time_grid, model_rv + drift,
             color='black', lw=1, label='Keplerian Fit')
     if drift_pow > 0:
@@ -384,18 +390,20 @@ def plot_lightcurve(
         smooth_days=10.0,
         **kwargs):
     from astropy.io import fits
-    from .tess import detrend
+    from .tess import detrend as detrend_lc
 
     hdul = fits.open(lc_file)
     lc_data = hdul[1].data
     time = lc_data['TIME']
-    quality = lc_data['QUALITY']
+    quality = lc_data['QUALITY'] if 'QUALITY' in lc_data.columns.names else None
     if 'PDCSAP_FLUX' in lc_data.columns.names:
         flux_origin = 'PDCSAP_FLUX'
     elif 'KSPSAP_FLUX' in lc_data.columns.names:
         flux_origin = 'KSPSAP_FLUX'
     elif 'SAP_FLUX' in lc_data.columns.names:
         flux_origin = 'SAP_FLUX'
+    elif 'FLUX' in lc_data.columns.names:
+        flux_origin = 'FLUX'
     else:
         raise ValueError("No usable flux column found")
     flux = lc_data[flux_origin]
@@ -404,16 +412,16 @@ def plot_lightcurve(
     sector = hdul[0].header.get("SECTOR", None)
     hdul.close()
 
-    if not show_bad_points:
+    if not show_bad_points and quality is not None:
         mask = quality == 0
         time = time[mask]
         flux = flux[mask]
         flux_err = flux_err[mask] if flux_err is not None else None
     if detrend:
-        t_lc, flux_flat, trend_full, err_flat = detrend(time, flux, flux_err=flux_err,
-                                                        smooth_days=smooth_days,
-                                                        sigma_clip=5.0,
-                                                        return_trend=True)
+        t_lc, flux_flat, trend_full, err_flat = detrend_lc(time, flux, flux_err=flux_err,
+                                                           smooth_days=smooth_days,
+                                                           sigma_clip=5.0,
+                                                           return_trend=True)
         med = np.nanmedian(flux)
         flux = flux/med
         flux_err = flux_err / \
@@ -441,5 +449,17 @@ def plot_lightcurve(
             ax = (ax1, ax2)
         else:
             fig, ax = plt.subplots(figsize=kwargs.get('figsize', (10, 6)))
+
+            if detrend:
+                ax.errorbar(t_lc, flux_flat, yerr=err_flat,
+                            fmt='.', alpha=0.5)
+            else:
+                ax.errorbar(time, flux, yerr=flux_err,
+                            fmt='.', alpha=0.5)
+
+            ax.set_xlabel('Time [d]')
+            ax.set_ylabel('Flux')
+            ax.set_title(star_name)
+
         fig.tight_layout()
         return fig, ax

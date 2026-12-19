@@ -3,25 +3,54 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "warp-rv"
+name = "astro-warp"
 version = "0.1.0"
-description = "WARP — Workflow for the Analysis of RV and Photometry"
+description = "WARP — Workflow for Astrometry, Radial velocities and Photometry"
 authors = [{name = "Emile Fontanet"}]
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
-dependencies = ["numpy", "pandas", "astropy", "astroquery", "requests", "scipy", "tqdm"]
+dependencies = [
+    "numpy",
+    "pandas",
+    "astropy",
+    "astroquery",
+    "requests",
+    "scipy",
+    "tqdm",
+    "matplotlib",
+    "dace-query",
+    "beautifulsoup4",
+    "html5lib",
+    "pyarrow",
+    "nsstools-dr4>=0.1.0",
+    "lightkurve>=2.5.1",
+    "skypatrol>=0.6.21",
+    "kepmodel",
+    "spleaf",
+    "samsam",
+    "arviz-stats",
+    "corner",
+]
 
-[project.optional-dependencies]
-dace = ["dace-query"]
-plot = ["matplotlib"]
-hip = ["beautifulsoup4", "html5lib", "matplotlib"]
-gaia = ["pyarrow", "nsstools-dr4"]
-tess = ["lightkurve", "matplotlib"]
-asas = ["pyasassn", "matplotlib", "beautifulsoup4", "html5lib"]
-fit = ["kepmodel", "spleaf", "matplotlib"]
-mcmc = ["kepmodel", "spleaf", "matplotlib", "samsam", "arviz-stats", "corner"]
+
+keywords = [
+    "astronomy",
+    "astrophysics",
+    "exoplanets",
+    "radial-velocity",
+    "astrometry",
+    "photometry",
+    "Gaia",
+    "TESS",
+    "DACE",
+]
+
+[project.urls]
+Homepage = "https://github.com/EmileFontanet/astro-warp"
+Repository = "https://github.com/EmileFontanet/astro-warp"
+Issues = "https://github.com/EmileFontanet/astro-warp/issues"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

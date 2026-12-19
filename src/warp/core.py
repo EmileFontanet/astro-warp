@@ -402,7 +402,7 @@ class Star:
         for s in series:
             if s not in df.columns or f'{s}_err' not in df.columns:
                 continue
-
+            self.rv_data[s] = self.rv_data[s].astype(float)
             for key, g in groups:
                 if g[s].isna().all():
                     continue
@@ -712,8 +712,8 @@ class Star:
         )
 
         gaia_ref = (
-            float(self.raw_gaia_astrometry["ra0"].iloc[0]),
-            float(self.raw_gaia_astrometry["dec0"].iloc[0]),
+            float(np.asarray(self.raw_gaia_astrometry["ra0"])[0]),
+            float(np.asarray(self.raw_gaia_astrometry["dec0"])[0]),
         )
 
         return dict(
@@ -946,6 +946,7 @@ class Star:
             self.rv_data = pd.concat([self.rv_data, df], ignore_index=True)
             self.rv_data = self.rv_data.sort_values(
                 by='rjd', ignore_index=True)
+            self.did_adjust_means = False
         return rvs
 
     def load_gaia_photometry(self, force=False, max_retries=10):

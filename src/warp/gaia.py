@@ -229,10 +229,15 @@ def gaia_astrometry_binning(astrometry_table, rjd_offset=2_400_000.0):
 
 def load_astrometry_offline(gaia_id, full_columns=False):
     """Read a local raw epoch cache keyed here by DR3 ID, or return None."""
-    import pyarrow.parquet as pq
     from .config import DATA_DIR
     file_path = DATA_DIR / "cascades_epoch_astrometry.parquet"
     if not file_path.is_file():
+        return None
+    try:
+        import pyarrow.parquet as pq
+    except ModuleNotFoundError as exc:
+        if exc.name != "pyarrow":
+            raise
         return None
     if full_columns is False:
         astrometry = pq.read_table(

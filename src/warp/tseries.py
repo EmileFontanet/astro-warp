@@ -13,7 +13,7 @@ def gls_periodogram(t, y, yerr=None, min_freq=None, max_freq=None, fap_level=1e-
         epochs = np.unique(t)
         if len(epochs) < 2:
             raise ValueError("At least two distinct epochs are required")
-        dt = np.median(np.diff(np.sort(t)))
+        dt = np.median(np.diff(epochs))
         max_freq = 0.5 / dt
         max_freq = max(max_freq, 1.0)
     freq = np.linspace(min_freq, max_freq, samples)
