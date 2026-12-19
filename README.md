@@ -9,22 +9,8 @@ WARP is a Python package for analysing stellar time series. It can retrieve radi
 Use Python 3.12 or later. The distribution is called `astro-warp`. Import it as `warp`.
 
 ```bash
-python -m pip install astro-warp
+pip install astro-warp
 ```
-
-
-
-| Task | Extras to install |
-| --- | --- |
-| Local RV table and periodogram | Base installation |
-| RV plots | `plot` |
-| Public DACE radial velocities | `dace` |
-| Keplerian fitting | `fit` |
-| Gaia epoch astrometry and NSS binning | `gaia` |
-| Hipparcos astrometry from DACE | `dace,hip` |
-| Joint RV, Hipparcos and Gaia fits | `dace,hip,gaia,fit` |
-| TESS photometry | `tess` |
-| Experimental ASAS-SN or MCMC workflows | `asas` or `mcmc` |
 
 
 ## Get public CORALIE measurements for HD 94890
@@ -36,6 +22,8 @@ import warp as wa
 star = wa.Star("HD94890", instrument="CORALIE", do_secular_corr=False, do_adjust_means=True)
 star.plot_rv()
 rv_model = star.fit_keplerian(N_pla=2)
+star.plot_keplerian_fit()
+star.plot_phasefold()
 ```
 
 This example disables secular acceleration correction as the published data on DACE is already corrected.
