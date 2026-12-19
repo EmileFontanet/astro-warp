@@ -28,9 +28,10 @@ star.plot_phasefold()
 
 This example disables secular acceleration correction as the published data on DACE is already corrected.
 
-## Joint RV and astrometric fit of π Mensae b
+## Joint RV and astrometric fit of HD 106252 b
 
-Fit the public HARPS velocities and Gaia DR4 epoch astrometry of π Mensae (HD 39091) to estimate the orbital inclination of its outer companion. This example models only the outer orbit and assumes an RV jitter of 3 m/s.
+Combine public ELODIE radial velocities with Gaia DR4 epoch astrometry
+to constrain the orbital inclination of HD 106252 b.
 
 ```python
 import warp as wa
@@ -38,17 +39,20 @@ import numpy as np
 import matplotlib.pyplot as plt
 from warp.kepmodel_wrapper import plot_astro_orbit
 
-star = wa.Star("HD39091", instrument="HARPS", do_secular_corr=False)
-star.adjust_means()
-star.bin_by_night(verbose=False)
-star.gaia_dr4_id = 4623036865373793408
+star = wa.Star("HD106252", instrument="ELODIE",
+               do_secular_corr=False,)
+
+star.gaia_dr4_id = 3905603054348141440
 star.load_gaia_astrometry(from_offline=False)
 
-model = star.fit_astro_rv_model(
-    astro_instrument="gaia", N_pla=1, periods_init=[2089], stellar_jitter=3
-)
+model = star.fit_astro_rv_model(astro_instrument="gaia", N_pla=1)
+
+period = model.get_param("kep.0.P")
 inclination = np.degrees(model.get_param("kep.0.i"))
-print(f"i = {inclination:.1f}°")
+
+print(f"P = {period:.2f} days")
+print(f"i = {inclination:.2f}°")
+
 plot_astro_orbit(model, show_hip=False)
 plt.show()
 ```
