@@ -19,14 +19,13 @@ pip install astro-warp
 import matplotlib.pyplot as plt
 import warp as wa
 
-star = wa.Star("HD94890", instrument="CORALIE", do_secular_corr=False, do_adjust_means=True)
+star = wa.Star("HD94890", instrument="CORALIE")
 star.plot_rv()
 rv_model = star.fit_keplerian(N_pla=2)
 star.plot_keplerian_fit()
 star.plot_phasefold()
 ```
 
-This example disables secular acceleration correction as the published data on DACE is already corrected.
 
 ## Joint RV and astrometric fit of HD 106252 b
 
